@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Participação em Tempo Real</title>
+    <!-- Carrega Tailwind CSS para estilização moderna e responsiva -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Define a fonte Inter e fundo preto conforme solicitado */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a1a; /* Fundo preto/muito escuro */
+        }
+        .scroll-container {
+            max-height: 400px; /* Limita a altura das listas */
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8 text-gray-100">
+
+    <div id="app" class="max-w-6xl mx-auto">
+        <header class="text-center py-6 mb-8 border-b border-gray-700">
+            <h1 class="text-4xl font-bold text-teal-400">Lista de Participação em Tempo Real</h1>
+            <p class="text-gray-400 mt-2">Coloque seu nome e clique em 'Participar'.</p>
+            <div id="admin-indicator" class="mt-4 p-2 text-sm font-semibold rounded-lg bg-red-800 text-white hidden">
+                Modo Administrador Ativo
+            </div>
+        </header>
+
+        <!-- Formulário de Inscrição -->
+        <div id="form-section" class="bg-gray-800 p-6 rounded-xl shadow-2xl mb-10">
+            <h2 class="text-2xl font-semibold mb-4 text-teal-300">Quero Participar</h2>
+            <div class="flex flex-col sm:flex-row gap-4">
+                <input type="text" id="participant-name" placeholder="Seu Nome Completo"
+                       class="flex-grow p-3 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:ring-teal-500 focus:border-teal-500 transition duration-150">
+                <button id="submit-button"
+                        class="p-3 bg-teal-600 text-white font-bold rounded-lg hover:bg-teal-700 transition duration-200 shadow-md">
+                    Participar
+                </button>
+            </div>
+            <p id="submission-message" class="mt-3 text-sm hidden"></p>
+        </div>
+
+        <!-- Visualização do Usuário/Admin (Listas) -->
+        <div id="lists-section" class="grid md:grid-cols-3 gap-6">
+            
+            <!-- Em Aguarde (Pending) -->
+            <div class="bg-gray-800 p-5 rounded-xl shadow-2xl">
+                <h3 class="text-2xl font-bold mb-4 text-yellow-400 border-b border-gray-700 pb-2 flex items-center">
+                    <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Em Aguarde (<span id="pending-count">0</span>)
+                </h3>
+                <div id="pending-list" class="scroll-container space-y-3">
+                    <p class="text-gray-500 text-center py-4">Nenhuma participação pendente.</p>
+                </div>
+            </div>
+
+            <!-- Aprovado (Approved) -->
+            <div class="bg-gray-800 p-5 rounded-xl shadow-2xl">
+                <h3 class="text-2xl font-bold mb-4 text-green-400 border-b border-gray-700 pb-2 flex items-center">
+                    <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Aprovados (<span id="approved-count">0</span>)
+                </h3>
+                <div id="approved-list" class="scroll-container space-y-3">
+                    <p class="text-gray-500 text-center py-4">Nenhum participante aprovado.</p>
+                </div>
+            </div>
+
+            <!-- Recusado (Rejected) -->
+            <div class="bg-gray-800 p-5 rounded-xl shadow-2xl">
+                <h3 class="text-2xl font-bold mb-4 text-red-400 border-b border-gray-700 pb-2 flex items-center">
+                    <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Recusados (<span id="rejected-count">0</span>)
+                </h3>
+                <div id="rejected-list" class="scroll-container space-y-3">
+                    <p class="text-gray-500 text-center py-4">Nenhum participante recusado.</p>
+                </div>
+            </div>
+        </div>
+        
+        <footer class="text-center mt-12 text-gray-600 text-sm border-t border-gray-800 pt-6">
+            <p>ID do Usuário (Para fins de depuração/admin): <span id="current-user-id" class="font-mono text-xs text-gray-400 break-all">Aguardando autenticação...</span></p>
+        </footer>
+
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, updateDoc, onSnapshot, collection, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // Define as variáveis globais do Canvas
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        if (!firebaseConfig) {
+            console.error("Firebase config not found. The app cannot run without it.");
+            document.getElementById('app').innerHTML = '<p class="text-center text-red-500 p-8">Erro: Configuração do Firebase não encontrada. O aplicativo não pode ser iniciado.</p>';
+            return;
+        }
+
+        // Inicializa o Firebase
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        // Ativa o nível de log para depuração
+        setLogLevel('Debug');
+        
+        let userId = null;
+        let ADMIN_ID = null; // ID do usuário que se autentica com o token, será o administrador.
+
+        // Elementos DOM
+        const pendingList = document.getElementById('pending-list');
+        const approvedList = document.getElementById('approved-list');
+        const rejectedList = document.getElementById('rejected-list');
+        const pendingCount = document.getElementById('pending-count');
+        const approvedCount = document.getElementById('approved-count');
+        const rejectedCount = document.getElementById('rejected-count');
+        const nameInput = document.getElementById('participant-name');
+        const submitButton = document.getElementById('submit-button');
+        const submissionMessage = document.getElementById('submission-message');
+        const userIdDisplay = document.getElementById('current-user-id');
+        const adminIndicator = document.getElementById('admin-indicator');
+
+        const PARTICIPATIONS_COLLECTION_PATH = `/artifacts/${appId}/public/data/participations`;
+
+        /**
+         * 1. Autenticação do Usuário
+         * O usuário que assina com o token é definido como ADMIN_ID.
+         */
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid;
+                userIdDisplay.textContent = userId;
+                
+                // Se o token inicial foi usado, definimos este usuário como o Administrador
+                if (initialAuthToken) {
+                    ADMIN_ID = userId;
+                    adminIndicator.classList.remove('hidden');
+                }
+
+                startRealtimeListener();
+
+            } else {
+                // Tenta autenticação com o token de admin se disponível
+                if (initialAuthToken) {
+                    try {
+                        const userCredential = await signInWithCustomToken(auth, initialAuthToken);
+                        userId = userCredential.user.uid;
+                        ADMIN_ID = userId;
+                        userIdDisplay.textContent = userId;
+                        adminIndicator.classList.remove('hidden');
+                        startRealtimeListener();
+                    } catch (error) {
+                        console.error("Erro ao autenticar com token customizado:", error);
+                        // Falha no token, tenta anônimo
+                        await signInAnonymously(auth);
+                    }
+                } else {
+                    // Sem token, autentica anonimamente
+                    await signInAnonymously(auth);
+                }
+            }
+        });
+
+        /**
+         * Verifica se o usuário atual é o administrador.
+         * @returns {boolean}
+         */
+        const isUserAdmin = () => userId && userId === ADMIN_ID;
+
+        /**
+         * 2. Função para Submeter Nova Participação
+         */
+        submitButton.addEventListener('click', async () => {
+            const name = nameInput.value.trim();
+
+            if (!name) {
+                showMessage("Por favor, digite seu nome.", 'text-red-400');
+                return;
+            }
+            if (!userId) {
+                showMessage("Aguardando inicialização do sistema. Tente novamente em um momento.", 'text-yellow-400');
+                return;
+            }
+
+            try {
+                await addDoc(collection(db, PARTICIPATIONS_COLLECTION_PATH), {
+                    name: name,
+                    status: 'pending', // Todos começam como 'pending'
+                    timestamp: Date.now(),
+                    submittedBy: userId,
+                });
+                
+                nameInput.value = ''; // Limpa o campo
+                showMessage("Sua participação foi registrada e está 'Em Aguarde'!", 'text-green-400');
+
+            } catch (e) {
+                console.error("Erro ao adicionar documento: ", e);
+                showMessage("Erro ao submeter participação. Consulte o console.", 'text-red-400');
+            }
+        });
+
+        const showMessage = (text, className) => {
+            submissionMessage.textContent = text;
+            submissionMessage.className = `mt-3 text-sm ${className}`;
+            submissionMessage.classList.remove('hidden');
+            setTimeout(() => {
+                submissionMessage.classList.add('hidden');
+            }, 5000);
+        };
+
+        /**
+         * 3. Funções de Ação do Administrador (Aceitar/Recusar)
+         * @param {string} docId ID do documento no Firestore.
+         * @param {string} newStatus O novo status ('approved' ou 'rejected').
+         */
+        const updateParticipantStatus = async (docId, newStatus) => {
+            if (!isUserAdmin()) {
+                showMessage("Apenas o administrador pode realizar esta ação.", 'text-red-400');
+                return;
+            }
+            
+            try {
+                const docRef = doc(db, PARTICIPATIONS_COLLECTION_PATH, docId);
+                await updateDoc(docRef, { status: newStatus });
+            } catch (e) {
+                console.error(`Erro ao atualizar status para ${newStatus}: `, e);
+            }
+        };
+
+        /**
+         * 4. Renderiza Item da Lista
+         * @param {Object} item Objeto do participante com id, name e status.
+         * @returns {HTMLElement}
+         */
+        const createListItem = (item) => {
+            const div = document.createElement('div');
+            div.className = "p-3 bg-gray-700 rounded-lg flex justify-between items-center transition duration-150 ease-in-out";
+            
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = item.name;
+            nameSpan.className = "font-medium text-white break-words";
+            div.appendChild(nameSpan);
+
+            // Botões de Admin (Visíveis apenas para o admin)
+            if (isUserAdmin()) {
+                const buttonContainer = document.createElement('div');
+                buttonContainer.className = "flex space-x-2 ml-4 flex-shrink-0";
+                
+                if (item.status === 'pending') {
+                    // Botão Aceitar
+                    const acceptBtn = document.createElement('button');
+                    acceptBtn.textContent = 'Aceitar';
+                    acceptBtn.className = 'text-sm px-3 py-1 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold transition';
+                    acceptBtn.onclick = () => updateParticipantStatus(item.id, 'approved');
+                    buttonContainer.appendChild(acceptBtn);
+
+                    // Botão Recusar
+                    const rejectBtn = document.createElement('button');
+                    rejectBtn.textContent = 'Recusar';
+                    rejectBtn.className = 'text-sm px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold transition';
+                    rejectBtn.onclick = () => updateParticipantStatus(item.id, 'rejected');
+                    buttonContainer.appendChild(rejectBtn);
+                } else if (item.status === 'approved' || item.status === 'rejected') {
+                     // Botão para reverter o status (Recusar/Aprovar)
+                    const reverseBtn = document.createElement('button');
+                    reverseBtn.textContent = item.status === 'approved' ? 'Recusar' : 'Aprovar';
+                    const newStatus = item.status === 'approved' ? 'rejected' : 'approved';
+                    reverseBtn.className = `text-sm px-3 py-1 rounded-lg ${newStatus === 'approved' ? 'bg-green-600' : 'bg-red-600'} hover:opacity-80 text-white font-semibold transition`;
+                    reverseBtn.onclick = () => updateParticipantStatus(item.id, newStatus);
+                    buttonContainer.appendChild(reverseBtn);
+
+                    // Botão para colocar em aguarde
+                    const pendingBtn = document.createElement('button');
+                    pendingBtn.textContent = 'Em Aguarde';
+                    pendingBtn.className = 'text-sm px-3 py-1 rounded-lg bg-yellow-600 hover:bg-yellow-700 text-white font-semibold transition';
+                    pendingBtn.onclick = () => updateParticipantStatus(item.id, 'pending');
+                    buttonContainer.appendChild(pendingBtn);
+                }
+
+                div.appendChild(buttonContainer);
+            }
+
+            return div;
+        };
+
+
+        /**
+         * 5. Listener em Tempo Real (onSnapshot)
+         */
+        const startRealtimeListener = () => {
+            const q = query(collection(db, PARTICIPATIONS_COLLECTION_PATH), orderBy('timestamp', 'desc'));
+
+            onSnapshot(q, (snapshot) => {
+                const participations = [];
+                snapshot.forEach((doc) => {
+                    participations.push({ id: doc.id, ...doc.data() });
+                });
+
+                // Zera as listas e contadores
+                pendingList.innerHTML = '';
+                approvedList.innerHTML = '';
+                rejectedList.innerHTML = '';
+
+                let pCount = 0, aCount = 0, rCount = 0;
+
+                // Preenche as listas com os dados atualizados
+                participations.forEach(item => {
+                    const listItem = createListItem(item);
+                    if (item.status === 'pending') {
+                        pendingList.appendChild(listItem);
+                        pCount++;
+                    } else if (item.status === 'approved') {
+                        approvedList.appendChild(listItem);
+                        aCount++;
+                    } else if (item.status === 'rejected') {
+                        rejectedList.appendChild(listItem);
+                        rCount++;
+                    }
+                });
+
+                // Atualiza os contadores
+                pendingCount.textContent = pCount;
+                approvedCount.textContent = aCount;
+                rejectedCount.textContent = rCount;
+
+                // Exibe mensagem de lista vazia
+                if (pCount === 0) pendingList.innerHTML = '<p class="text-gray-500 text-center py-4">Nenhuma participação pendente.</p>';
+                if (aCount === 0) approvedList.innerHTML = '<p class="text-gray-500 text-center py-4">Nenhum participante aprovado.</p>';
+                if (rCount === 0) rejectedList.innerHTML = '<p class="text-gray-500 text-center py-4">Nenhum participante recusado.</p>';
+
+            }, (error) => {
+                console.error("Erro ao receber dados em tempo real:", error);
+                // Oculta tudo e mostra erro
+                document.getElementById('lists-section').innerHTML = `<p class="text-center text-red-500 py-10">Erro ao carregar dados em tempo real: ${error.message}</p>`;
+            });
+        };
+
+        // NOTA: O listener será iniciado dentro de onAuthStateChanged assim que o 'userId' estiver definido.
+
+    </script>
+</body>
+</html>
